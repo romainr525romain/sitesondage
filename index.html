@@ -8,13 +8,17 @@
   body { font-family: system-ui, sans-serif; background: #eef1f7; color: #1d2433; margin: 0; padding: 24px 16px; }
   main { max-width: 520px; margin: auto; background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 6px 24px #0001; }
   h1 { margin-top: 0; }
-  input[type=text] { box-sizing: border-box; width: 100%; padding: 12px; font-size: 16px; border: 1px solid #bbc; border-radius: 8px; }
+  input[type=text], input[type=password] { box-sizing: border-box; width: 100%; padding: 12px; font-size: 16px; border: 1px solid #bbc; border-radius: 8px; }
   button { margin-top: 16px; width: 100%; padding: 12px; font-size: 16px; border: 0; border-radius: 8px; background: #3454d1; color: #fff; cursor: pointer; }
   button:disabled { opacity: .5; }
   fieldset { border: 0; border-bottom: 1px solid #e3e6ee; padding: 12px 0; margin: 0; }
   legend { font-weight: 600; float: left; width: 100%; margin-bottom: 8px; }
   label { margin-right: 24px; clear: both; cursor: pointer; }
   li { padding: 6px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 4px; border-bottom: 1px solid #e3e6ee; text-align: left; }
+  th + th, td + td { text-align: center; width: 48px; }
+  #reset { margin-top: 32px; }
   #resultat { font-size: 20px; font-weight: 700; background: #e8edff; padding: 16px; border-radius: 8px; }
   #erreur { color: #b00020; }
   [hidden] { display: none; }
@@ -28,6 +32,7 @@
     <p>Entre ton nom pour participer :</p>
     <input type="text" id="nom" maxlength="30" required autocomplete="nickname" placeholder="Ton nom">
     <button>Se connecter</button>
+    <button type="button" id="voir">Voir les votes sans participer</button>
   </form>
 
   <form id="sondage" hidden>
@@ -38,10 +43,20 @@
 
   <section id="resultats" hidden>
     <p id="resultat"></p>
+    <h2>Résultats par question</h2>
+    <table>
+      <thead><tr><th>Question</th><th>Oui</th><th>Non</th></tr></thead>
+      <tbody id="tableau"></tbody>
+    </table>
     <h2>Ils ont déjà voté</h2>
     <ul id="liste"></ul>
     <button type="button" id="actualiser">Actualiser</button>
-    <button type="button" id="deconnexion">Changer de nom</button>
+    <button type="button" id="deconnexion">Retour à l'accueil</button>
+    <form id="reset">
+      <h2>Réinitialiser les votes</h2>
+      <input type="password" id="motdepasse" required placeholder="Mot de passe">
+      <button>Effacer tous les votes</button>
+    </form>
   </section>
 
   <p id="erreur" role="alert"></p>
@@ -87,15 +102,23 @@ const trouver = (votes) => votes.find((v) => v.nom.toLowerCase() === nom.toLower
 const compter = (reponses) => reponses.filter(Boolean).length;
 
 function montrerResultats(votes) {
-  const moi = trouver(votes);
-  const oui = compter(moi.reponses);
-  const verdict = oui > 5 ? "Tu as voté plus OUI" : oui < 5 ? "Tu as voté plus NON" : "Égalité entre oui et non";
-  $("resultat").textContent = `${verdict} (${oui} oui, ${10 - oui} non)`;
+  const moi = nom ? trouver(votes) : null;
+  $("resultat").hidden = !moi;
+  if (moi) {
+    const oui = compter(moi.reponses);
+    $("resultat").textContent = oui > 5 ? "Tu as voté plus OUI" : oui < 5 ? "Tu as voté plus NON" : "Égalité entre oui et non";
+  }
 
-  $("liste").replaceChildren(...votes.map((v) => {
+  $("tableau").replaceChildren(...QUESTIONS.map((q, i) => {
+    const oui = votes.filter((v) => v.reponses[i]).length;
+    const tr = document.createElement("tr");
+    [`${i + 1}. ${q}`, oui, votes.length - oui].forEach((t) => tr.insertCell().textContent = t);
+    return tr;
+  }));
+
+  $("liste").replaceChildren(...(votes.length ? votes.map((v) => v.nom) : ["Personne pour le moment."]).map((t) => {
     const li = document.createElement("li");
-    const n = compter(v.reponses);
-    li.textContent = `${v.nom} : ${n} oui, ${10 - n} non`;
+    li.textContent = t;
     return li;
   }));
   afficher("resultats");
@@ -134,7 +157,36 @@ $("sondage").addEventListener("submit", (e) => {
 });
 
 $("actualiser").addEventListener("click", (e) => essayer(e.target, async () => montrerResultats(await api())));
-$("deconnexion").addEventListener("click", () => { $("connexion").reset(); $("sondage").reset(); afficher("connexion"); });
+$("deconnexion").addEventListener("click", () => {
+  nom = "";
+  ["connexion", "sondage", "reset"].forEach((x) => $(x).reset());
+  $("erreur").textContent = "";
+  afficher("connexion");
+});
+
+$("voir").addEventListener("click", (e) => {
+  nom = "";
+  essayer(e.target, async () => montrerResultats(await api()));
+});
+
+$("reset").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!confirm("Effacer tous les votes ?")) return;
+  essayer(e.submitter, async () => {
+    const r = await fetch("/api/votes", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ motdepasse: $("motdepasse").value })
+    });
+    if (r.status === 401) { $("erreur").textContent = "Mot de passe refusé."; return; }
+    if (!r.ok) throw new Error();
+    const votes = await r.json();
+    nom = "";
+    $("reset").reset();
+    montrerResultats(votes);
+    alert("Votes effacés.");
+  });
+});
 </script>
 </body>
 </html>
