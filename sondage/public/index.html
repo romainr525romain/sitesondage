@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le sondage</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #eef1f7; color: #1d2433; margin: 0; padding: 24px 16px; }
+  main { max-width: 520px; margin: auto; background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 6px 24px #0001; }
+  h1 { margin-top: 0; }
+  input[type=text] { box-sizing: border-box; width: 100%; padding: 12px; font-size: 16px; border: 1px solid #bbc; border-radius: 8px; }
+  button { margin-top: 16px; width: 100%; padding: 12px; font-size: 16px; border: 0; border-radius: 8px; background: #3454d1; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  fieldset { border: 0; border-bottom: 1px solid #e3e6ee; padding: 12px 0; margin: 0; }
+  legend { font-weight: 600; float: left; width: 100%; margin-bottom: 8px; }
+  label { margin-right: 24px; clear: both; cursor: pointer; }
+  li { padding: 6px 0; }
+  #resultat { font-size: 20px; font-weight: 700; background: #e8edff; padding: 16px; border-radius: 8px; }
+  #erreur { color: #b00020; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Le sondage</h1>
+
+  <form id="connexion">
+    <p>Entre ton nom pour participer :</p>
+    <input type="text" id="nom" maxlength="30" required autocomplete="nickname" placeholder="Ton nom">
+    <button>Se connecter</button>
+  </form>
+
+  <form id="sondage" hidden>
+    <p>Salut <strong id="bonjour"></strong> ! Réponds aux 10 questions.</p>
+    <div id="questions"></div>
+    <button>Valider mon vote</button>
+  </form>
+
+  <section id="resultats" hidden>
+    <p id="resultat"></p>
+    <h2>Ils ont déjà voté</h2>
+    <ul id="liste"></ul>
+    <button type="button" id="actualiser">Actualiser</button>
+    <button type="button" id="deconnexion">Changer de nom</button>
+  </section>
+
+  <p id="erreur" role="alert"></p>
+</main>
+
+<script>
+const QUESTIONS = [
+  "Est-ce que tu préfères l'été à l'hiver ?",
+  "Est-ce que tu aimes la pizza à l'ananas ?",
+  "Es-tu plutôt du matin ?",
+  "Préfères-tu les chats aux chiens ?",
+  "Sais-tu cuisiner au moins trois plats ?",
+  "Aimes-tu les films d'horreur ?",
+  "As-tu déjà pris l'avion ?",
+  "Joues-tu aux jeux vidéo ?",
+  "Préfères-tu la mer à la montagne ?",
+  "Chantes-tu sous la douche ?"
+];
+
+const $ = (id) => document.getElementById(id);
+let nom = "";
+
+QUESTIONS.forEach((q, i) => {
+  $("questions").insertAdjacentHTML("beforeend", `
+    <fieldset>
+      <legend>${i + 1}. ${q}</legend>
+      <label><input type="radio" name="q${i}" value="oui" required> Oui</label>
+      <label><input type="radio" name="q${i}" value="non"> Non</label>
+    </fieldset>`);
+});
+
+async function api(options) {
+  const r = await fetch("/api/votes", options);
+  if (!r.ok) throw new Error();
+  return r.json();
+}
+
+function afficher(id) {
+  ["connexion", "sondage", "resultats"].forEach((x) => $(x).hidden = x !== id);
+}
+
+const trouver = (votes) => votes.find((v) => v.nom.toLowerCase() === nom.toLowerCase());
+const compter = (reponses) => reponses.filter(Boolean).length;
+
+function montrerResultats(votes) {
+  const moi = trouver(votes);
+  const oui = compter(moi.reponses);
+  const verdict = oui > 5 ? "Tu as voté plus OUI" : oui < 5 ? "Tu as voté plus NON" : "Égalité entre oui et non";
+  $("resultat").textContent = `${verdict} (${oui} oui, ${10 - oui} non)`;
+
+  $("liste").replaceChildren(...votes.map((v) => {
+    const li = document.createElement("li");
+    const n = compter(v.reponses);
+    li.textContent = `${v.nom} : ${n} oui, ${10 - n} non`;
+    return li;
+  }));
+  afficher("resultats");
+}
+
+async function essayer(bouton, action) {
+  $("erreur").textContent = "";
+  bouton.disabled = true;
+  try { await action(); }
+  catch { $("erreur").textContent = "Impossible de joindre le serveur. Réessaie."; }
+  bouton.disabled = false;
+}
+
+$("connexion").addEventListener("submit", (e) => {
+  e.preventDefault();
+  nom = $("nom").value.trim();
+  if (!nom) return;
+  essayer(e.submitter, async () => {
+    const votes = await api();
+    if (trouver(votes)) return montrerResultats(votes);
+    $("bonjour").textContent = nom;
+    afficher("sondage");
+  });
+});
+
+$("sondage").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const reponses = QUESTIONS.map((_, i) => e.target.elements["q" + i].value === "oui");
+  essayer(e.submitter, async () => {
+    montrerResultats(await api({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nom, reponses })
+    }));
+  });
+});
+
+$("actualiser").addEventListener("click", (e) => essayer(e.target, async () => montrerResultats(await api())));
+$("deconnexion").addEventListener("click", () => { $("connexion").reset(); $("sondage").reset(); afficher("connexion"); });
+</script>
+</body>
+</html>
